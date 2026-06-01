@@ -320,6 +320,64 @@ function signature(slots) {
   return slots.map((item) => (item.empty ? "empty" : `${item.type}:${item.flipX ? 1 : 0}:${item.flipY ? 1 : 0}:${item.rotation || 0}:${item.size || 1}`)).join("|");
 }
 
+function transformMatrix(shape) {
+  const rotation = ((shape.rotation || 0) % 360 + 360) % 360;
+  const fx = shape.flipX ? -1 : 1;
+  const fy = shape.flipY ? -1 : 1;
+  const rotations = {
+    0: [1, 0, 0, 1],
+    90: [0, -1, 1, 0],
+    180: [-1, 0, 0, -1],
+    270: [0, 1, -1, 0]
+  };
+  const [a, b, c, d] = rotations[rotation] || rotations[0];
+  return [a * fx, b * fy, c * fx, d * fy];
+}
+
+function multiplyMatrix(left, right) {
+  const [a, b, c, d] = left;
+  const [e, f, g, h] = right;
+  return [a * e + b * g, a * f + b * h, c * e + d * g, c * f + d * h];
+}
+
+const SYMMETRY = {
+  identity: [[1, 0, 0, 1]],
+  horizontal: [[1, 0, 0, 1], [-1, 0, 0, 1]],
+  halfTurn: [[1, 0, 0, 1], [-1, 0, 0, -1]],
+  rectangleLine: [[1, 0, 0, 1], [-1, 0, 0, 1], [1, 0, 0, -1], [-1, 0, 0, -1]],
+  all: [
+    [1, 0, 0, 1],
+    [0, -1, 1, 0],
+    [-1, 0, 0, -1],
+    [0, 1, -1, 0],
+    [-1, 0, 0, 1],
+    [1, 0, 0, -1],
+    [0, 1, 1, 0],
+    [0, -1, -1, 0]
+  ]
+};
+
+function symmetryGroup(type) {
+  if (type === "circle" || type === "cross") return SYMMETRY.all;
+  if (type === "splitRect") return SYMMETRY.rectangleLine;
+  if (type === "slashCircle") return SYMMETRY.halfTurn;
+  if (type === "triangle" || type === "star" || type === "heart" || type === "pentagon") return SYMMETRY.horizontal;
+  return SYMMETRY.identity;
+}
+
+function visualShapeSignature(shape) {
+  if (shape.empty) return "empty";
+  const matrix = transformMatrix(shape);
+  const candidates = symmetryGroup(shape.type)
+    .map((symmetry) => multiplyMatrix(matrix, symmetry).join(","))
+    .sort();
+  return `${shape.type}:${shape.size || 1}:${candidates[0]}`;
+}
+
+function visualSignature(slots) {
+  return slots.map(visualShapeSignature).join("|");
+}
+
 function firstFilledIndex(slots) {
   return slots.findIndex((item) => !item.empty);
 }
@@ -347,6 +405,22 @@ function alterStack(stack, mode, seed) {
   return copy;
 }
 
+function fallbackStack(stack, seed, attempt) {
+  const copy = clone(stack);
+  const target = attempt % copy.length;
+  const shape = makeShape(seed + attempt * 11, attempt % 4);
+  shape.rotation = [0, 90, 180, 270][Math.floor(attempt / 3) % 4];
+  shape.flipX = attempt % 2 === 0;
+  shape.flipY = attempt % 3 === 0;
+  shape.size = [1, 0.82, 1.18][attempt % 3];
+  copy[target] = shape;
+  if (attempt % 5 === 0 && copy.length >= 4) {
+    const other = (target + 2) % copy.length;
+    [copy[target], copy[other]] = [copy[other], copy[target]];
+  }
+  return copy;
+}
+
 function shuffle(items) {
   const result = [...items];
   for (let i = result.length - 1; i > 0; i -= 1) {
@@ -365,17 +439,28 @@ function buildQuestion(seed, categoryDef = null, localIndex = seed) {
   const finalStack = applyOrder(solved.slots, order);
   const orderStep = order ? `最後に全体を「${order.map((index) => index + 1).join("・")}」の順に並び替える` : "";
   const choices = [{ stack: finalStack, correct: true }];
-  const seen = new Set([signature(finalStack)]);
+  const seen = new Set([visualSignature(finalStack)]);
   let mode = 0;
 
-  while (choices.length < 5) {
+  while (choices.length < 5 && mode < 80) {
     const candidate = alterStack(finalStack, mode, seed + choices.length);
-    const sig = signature(candidate);
+    const sig = visualSignature(candidate);
     if (!seen.has(sig)) {
       choices.push({ stack: candidate, correct: false });
       seen.add(sig);
     }
     mode += 1;
+  }
+
+  let fallback = 0;
+  while (choices.length < 5 && fallback < 200) {
+    const candidate = fallbackStack(finalStack, seed + choices.length, fallback);
+    const sig = visualSignature(candidate);
+    if (!seen.has(sig)) {
+      choices.push({ stack: candidate, correct: false });
+      seen.add(sig);
+    }
+    fallback += 1;
   }
 
   const shuffledChoices = shuffle(choices);
