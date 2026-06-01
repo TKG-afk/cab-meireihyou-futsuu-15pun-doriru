@@ -95,11 +95,11 @@ const CATEGORY_DEFS = [
     label: "位置・順番の変更",
     patterns: [
       ["sn", "h", "sp", "v"],
-      ["v", "sn", "h", "sp"],
-      ["sp", "r", "sn", "l"],
-      ["h", "sp", "v", "sn"],
+      ["v", "sn", "sp", "h"],
+      ["r", "sp", "sn", "l"],
+      ["h", "sp", "sn", "v"],
       ["sn", "sp", "r", "h"],
-      ["v", "h", "sn", "sp"]
+      ["v", "sp", "sn", "h"]
     ],
     orders: [[2, 1, 3, 0], [3, 2, 1, 0], [1, 3, 0, 2], [2, 0, 3, 1], [0, 2, 1, 3]]
   },
@@ -125,11 +125,11 @@ const CATEGORY_DEFS = [
       ["cv", "h", "cdn", "v"],
       ["ch", "cnx", "r", "v"],
       ["v", "cv", "sn", "ch"],
-      ["cdn", "h", "cv", "sp"],
+      ["cdn", "sp", "cv", "h"],
       ["cnx", "v", "ch", "dn"],
       ["r", "cdn", "cv", "h"],
       ["ch", "sp", "cnx", "l"],
-      ["cv", "dn", "ch", "sn"]
+      ["cv", "dn", "sn", "ch"]
     ],
     orders: [null, [2, 3, 0, 1], [3, 1, 0, 2]]
   }
@@ -316,6 +316,39 @@ function applyOrder(slots, order) {
   return order ? order.map((index) => clone(slots[index])) : clone(slots);
 }
 
+function enforceCommandPositions(commands) {
+  const safe = [...commands];
+  const last = safe.length - 1;
+
+  if (safe[0] === "sp") {
+    const target = safe.findIndex((command, index) => index > 0 && command !== "sn");
+    if (target > 0) {
+      [safe[0], safe[target]] = [safe[target], safe[0]];
+    } else {
+      safe[0] = "h";
+    }
+  }
+
+  if (safe[last] === "sn") {
+    let target = -1;
+    for (let index = last - 1; index >= 0; index -= 1) {
+      if (safe[index] !== "sp") {
+        target = index;
+        break;
+      }
+    }
+    if (target >= 0) {
+      [safe[last], safe[target]] = [safe[target], safe[last]];
+    } else {
+      safe[last] = "v";
+    }
+  }
+
+  if (safe[0] === "sp") safe[0] = "h";
+  if (safe[last] === "sn") safe[last] = "v";
+  return safe;
+}
+
 function signature(slots) {
   return slots.map((item) => (item.empty ? "empty" : `${item.type}:${item.flipX ? 1 : 0}:${item.flipY ? 1 : 0}:${item.rotation || 0}:${item.size || 1}`)).join("|");
 }
@@ -433,7 +466,7 @@ function shuffle(items) {
 function buildQuestion(seed, categoryDef = null, localIndex = seed) {
   const def = categoryDef || CATEGORY_DEFS[seed % CATEGORY_DEFS.length];
   const shapes = [0, 1, 2, 3].map((offset) => makeShape(seed + Math.floor(seed / COMMAND_PATTERNS.length), offset));
-  const commands = def.patterns[localIndex % def.patterns.length];
+  const commands = enforceCommandPositions(def.patterns[localIndex % def.patterns.length]);
   const order = def.orders[(seed + localIndex) % def.orders.length];
   const solved = applyCommands(shapes, commands);
   const finalStack = applyOrder(solved.slots, order);
